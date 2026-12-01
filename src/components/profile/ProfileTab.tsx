@@ -242,7 +242,7 @@ export function ProfileTab({
       {/* Footer */}
       <div className="text-center text-xs space-y-1 pb-4" style={{ color: 'var(--text-muted)' }}>
         <div>1.0.0</div>
-        <div>❤️ ve ☕ ile geliştirildi.</div>
+        <div>İrem aşkı ile geliştirildi.</div>
       </div>
 
       {/* MODALS */}
