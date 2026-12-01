@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Kelime Kitabı</string>
+    <string name="title_activity_main">Kelime Kitabı</string>
+    <string name="package_name">com.kelimekitabi.app</string>
+    <string name="custom_url_scheme">com.kelimekitabi.app</string>
+</resources>

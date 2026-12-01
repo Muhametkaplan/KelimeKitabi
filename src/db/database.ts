@@ -1,0 +1,290 @@
+import Dexie, { type Table } from 'dexie';
+import type {
+  AppSettings,
+  BackupData,
+  StudyLog,
+  StudyMode,
+  Word,
+  WordList,
+  WordStatus,
+} from '../types';
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  id: 'default',
+  theme: 'light',
+  activeListId: null,
+  sortOrder: 'newest',
+  hideMeaningsInList: false,
+  ttsRate: 1.0,
+  ttsAutoSpeak: false,
+  reminderEnabled: false,
+  reminderTime: '20:00',
+  studyDirection: 'word_to_meaning',
+  studyFilter: 'all',
+  studyCount: 0,
+};
+
+class KelimeKitabiDB extends Dexie {
+  lists!: Table<WordList, string>;
+  words!: Table<Word, string>;
+  studyLogs!: Table<StudyLog, number>;
+  settings!: Table<AppSettings, string>;
+
+  constructor() {
+    super('KelimeKitabiDB');
+    this.version(1).stores({
+      lists: 'id, name, createdAt',
+      words: 'id, listId, status, term, createdAt',
+      studyLogs: '++id, date, listId, mode, timestamp',
+      settings: 'id',
+    });
+  }
+}
+
+export const db = new KelimeKitabiDB();
+
+export function createId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function getLocalDateString(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export async function ensureInitialized(): Promise<AppSettings> {
+  const existing = await db.settings.get('default');
+  if (existing) {
+    return existing;
+  }
+  await db.settings.put(DEFAULT_SETTINGS);
+  return DEFAULT_SETTINGS;
+}
+
+export async function updateSettings(patch: Partial<AppSettings>): Promise<void> {
+  const current = (await db.settings.get('default')) ?? DEFAULT_SETTINGS;
+  await db.settings.put({ ...current, ...patch, id: 'default' });
+}
+
+export async function createWordList(
+  input: Omit<WordList, 'id' | 'createdAt' | 'updatedAt'>
+): Promise<WordList> {
+  const now = Date.now();
+  const list: WordList = {
+    ...input,
+    id: createId(),
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.lists.add(list);
+  await updateSettings({ activeListId: list.id });
+  return list;
+}
+
+export async function updateWordList(
+  id: string,
+  patch: Partial<Omit<WordList, 'id' | 'createdAt'>>
+): Promise<void> {
+  await db.lists.update(id, { ...patch, updatedAt: Date.now() });
+}
+
+export async function deleteWordList(id: string): Promise<void> {
+  await db.transaction('rw', db.lists, db.words, db.studyLogs, db.settings, async () => {
+    await db.words.where('listId').equals(id).delete();
+    await db.studyLogs.where('listId').equals(id).delete();
+    await db.lists.delete(id);
+
+    const remaining = await db.lists.orderBy('createdAt').toArray();
+    const currentSettings = (await db.settings.get('default')) ?? DEFAULT_SETTINGS;
+    if (currentSettings.activeListId === id) {
+      await db.settings.put({
+        ...currentSettings,
+        activeListId: remaining[0]?.id ?? null,
+      });
+    }
+  });
+}
+
+export async function createWord(
+  input: Omit<
+    Word,
+    'id' | 'status' | 'correctStreak' | 'correctCount' | 'wrongCount' | 'createdAt' | 'updatedAt'
+  > & { status?: WordStatus }
+): Promise<Word> {
+  const now = Date.now();
+  const word: Word = {
+    ...input,
+    id: createId(),
+    status: input.status ?? 'new',
+    correctStreak: 0,
+    correctCount: 0,
+    wrongCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.words.add(word);
+  return word;
+}
+
+export async function updateWord(
+  id: string,
+  patch: Partial<Omit<Word, 'id' | 'createdAt'>>
+): Promise<void> {
+  await db.words.update(id, { ...patch, updatedAt: Date.now() });
+}
+
+export async function deleteWord(id: string): Promise<void> {
+  await db.words.delete(id);
+}
+
+/**
+ * Updates word progress automatically after a study answer:
+ * - Correct answer: increments streak; streak >= 3 => 'learned', otherwise 'learning'
+ * - Wrong answer: resets streak to 0 and marks word as 'hard'
+ */
+export async function recordWordAttempt(
+  wordId: string,
+  isCorrect: boolean,
+  explicitStatus?: WordStatus
+): Promise<void> {
+  const word = await db.words.get(wordId);
+  if (!word) return;
+
+  const now = Date.now();
+  let nextStreak = isCorrect ? word.correctStreak + 1 : 0;
+  let nextStatus: WordStatus = word.status;
+
+  if (explicitStatus) {
+    nextStatus = explicitStatus;
+    if (explicitStatus === 'learned') nextStreak = Math.max(nextStreak, 3);
+    if (explicitStatus === 'hard' || explicitStatus === 'new') nextStreak = 0;
+  } else if (isCorrect) {
+    nextStatus = nextStreak >= 3 ? 'learned' : 'learning';
+  } else {
+    nextStatus = 'hard';
+  }
+
+  await db.words.update(wordId, {
+    status: nextStatus,
+    correctStreak: nextStreak,
+    correctCount: word.correctCount + (isCorrect ? 1 : 0),
+    wrongCount: word.wrongCount + (isCorrect ? 0 : 1),
+    lastStudiedAt: now,
+    updatedAt: now,
+  });
+}
+
+export async function logStudySession(
+  listId: string,
+  mode: StudyMode,
+  correct: number,
+  wrong: number
+): Promise<void> {
+  if (correct === 0 && wrong === 0) return;
+  await db.studyLogs.add({
+    date: getLocalDateString(),
+    listId,
+    mode,
+    correct,
+    wrong,
+    timestamp: Date.now(),
+  });
+}
+
+export function calculateStreak(dates: string[]): number {
+  if (dates.length === 0) return 0;
+  const uniqueDates = new Set(dates);
+  const today = new Date();
+  const todayStr = getLocalDateString(today);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayStr = getLocalDateString(yesterday);
+
+  let cursor: Date;
+  if (uniqueDates.has(todayStr)) {
+    cursor = today;
+  } else if (uniqueDates.has(yesterdayStr)) {
+    cursor = yesterday;
+  } else {
+    return 0;
+  }
+
+  let streak = 0;
+  while (uniqueDates.has(getLocalDateString(cursor))) {
+    streak++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+
+export async function exportBackup(): Promise<BackupData> {
+  const [lists, words, studyLogs, settings] = await Promise.all([
+    db.lists.toArray(),
+    db.words.toArray(),
+    db.studyLogs.toArray(),
+    db.settings.get('default'),
+  ]);
+
+  return {
+    appName: 'Kelime Kitabı',
+    version: '1.0.0',
+    exportedAt: new Date().toISOString(),
+    lists,
+    words,
+    studyLogs,
+    settings,
+  };
+}
+
+export async function importBackup(
+  data: BackupData,
+  mode: 'replace' | 'merge' = 'replace'
+): Promise<{ listsCount: number; wordsCount: number }> {
+  if (!data || !Array.isArray(data.lists) || !Array.isArray(data.words)) {
+    throw new Error('Geçersiz yedek dosyası formatı.');
+  }
+
+  await db.transaction('rw', db.lists, db.words, db.studyLogs, db.settings, async () => {
+    if (mode === 'replace') {
+      await db.lists.clear();
+      await db.words.clear();
+      await db.studyLogs.clear();
+    }
+
+    if (data.lists.length > 0) {
+      await db.lists.bulkPut(data.lists);
+    }
+    if (data.words.length > 0) {
+      await db.words.bulkPut(data.words);
+    }
+    if (Array.isArray(data.studyLogs) && data.studyLogs.length > 0) {
+      const sanitizedLogs = data.studyLogs.map(({ id: _omit, ...rest }) => rest);
+      await db.studyLogs.bulkAdd(sanitizedLogs);
+    }
+
+    const currentSettings = (await db.settings.get('default')) ?? DEFAULT_SETTINGS;
+    const allLists = await db.lists.orderBy('createdAt').toArray();
+    const validActive =
+      data.settings?.activeListId &&
+      allLists.some((l) => l.id === data.settings?.activeListId)
+        ? data.settings.activeListId
+        : allLists[0]?.id ?? null;
+
+    await db.settings.put({
+      ...currentSettings,
+      ...(data.settings ?? {}),
+      id: 'default',
+      activeListId: validActive,
+    });
+  });
+
+  return {
+    listsCount: data.lists.length,
+    wordsCount: data.words.length,
+  };
+}
