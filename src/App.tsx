@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   DEFAULT_SETTINGS,
@@ -26,6 +26,7 @@ import { StudySession } from './components/study/StudySession';
 import { StatsTab } from './components/stats/StatsTab';
 import { ProfileTab } from './components/profile/ProfileTab';
 import { shuffleArray } from './utils/study';
+import { useCloudSync } from './sync/useCloudSync';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<MainTab>('words');
@@ -82,9 +83,11 @@ export default function App() {
   }, [settings.theme]);
 
   // Show temporary toast
-  const notify = (msg: string) => {
+  const notify = useCallback((msg: string) => {
     setToast(msg);
-  };
+  }, []);
+
+  const cloudSync = useCloudSync(notify);
 
   useEffect(() => {
     if (!toast) return;
@@ -235,6 +238,7 @@ export default function App() {
         {activeTab === 'profile' && (
           <ProfileTab
             settings={settings}
+            cloudSync={cloudSync}
             onUpdateSettings={updateSettings}
             onNotify={notify}
             externalOpenModal={profileQuickModal}
@@ -243,7 +247,14 @@ export default function App() {
         )}
       </main>
 
-      <BottomNav activeTab={activeTab} onChange={setActiveTab} />
+      <BottomNav
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        profileAlert={
+          cloudSync.isConnected &&
+          (cloudSync.status === 'needs_reconnect' || cloudSync.status === 'error')
+        }
+      />
 
       {/* List Switcher Sheet */}
       {switcherOpen && (

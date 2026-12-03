@@ -18,9 +18,12 @@ import {
 import type { AppSettings, BackupData, SortOrder, ThemeMode } from '../../types';
 import { exportBackup, getLocalDateString, importBackup } from '../../db/database';
 import { speakText } from '../../utils/tts';
+import type { CloudSyncController } from '../../sync/useCloudSync';
+import { CloudSyncCard } from './CloudSyncCard';
 
 interface ProfileTabProps {
   settings: AppSettings;
+  cloudSync: CloudSyncController;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onNotify: (msg: string) => void;
   externalOpenModal?: 'list_options' | null;
@@ -46,6 +49,7 @@ const SORT_OPTIONS: { id: SortOrder; label: string }[] = [
 
 export function ProfileTab({
   settings,
+  cloudSync,
   onUpdateSettings,
   onNotify,
   externalOpenModal,
@@ -121,6 +125,9 @@ export function ProfileTab({
   return (
     <div className="flex flex-col min-h-full pb-28 px-4 pt-3">
       <h1 className="text-2xl font-bold px-1 mb-5">Profil</h1>
+
+      {/* Section: Bulut Senkronizasyonu */}
+      <CloudSyncCard cloudSync={cloudSync} onNotify={onNotify} />
 
       {/* Section: Ayarlar */}
       <div
@@ -241,7 +248,7 @@ export function ProfileTab({
 
       {/* Footer */}
       <div className="text-center text-xs space-y-1 pb-4" style={{ color: 'var(--text-muted)' }}>
-        <div>1.0.0</div>
+        <div>1.1.0</div>
         <div>İrem aşkı ile geliştirildi.</div>
       </div>
 
@@ -538,6 +545,20 @@ export function ProfileTab({
             {activeModal === 'changelog' && (
               <div className="space-y-3">
                 <ModalHeader title="Güncelleme Notları" onClose={closeModal} />
+                <div
+                  className="rounded-2xl p-4 border space-y-2 text-sm"
+                  style={{
+                    backgroundColor: 'var(--bg-app)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="font-bold">v1.1.0 — Google Drive Senkronizasyonu</div>
+                  <ul className="list-disc pl-5 space-y-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    <li>Kişisel Google Drive (appDataFolder) ile cihazlar arası otomatik eşitleme</li>
+                    <li>Hiçbir harici sunucuya veri göndermeden tam gizlilikle bulut yedekleme</li>
+                    <li>Çevrimdışı (offline) çalışma + bağlantı geldiğinde akıllı iki yönlü birleştirme</li>
+                  </ul>
+                </div>
                 <div
                   className="rounded-2xl p-4 border space-y-2 text-sm"
                   style={{

@@ -69,7 +69,39 @@ export interface AppSettings {
   studyDirection: StudyDirection;
   studyFilter: WordStatus | 'all';
   studyCount: number; // 0 = all words in filter
+  updatedAt?: number;
 }
+
+export interface SyncTombstone {
+  id: string;
+  entityType: 'list' | 'word';
+  deletedAt: number;
+}
+
+export interface CloudSyncPayload {
+  appName: 'Kelime Kitabı';
+  schemaVersion: number;
+  updatedAt: number;
+  lists: WordList[];
+  words: Word[];
+  studyLogs: StudyLog[];
+  tombstones: SyncTombstone[];
+  settings?: Partial<AppSettings>;
+}
+
+export interface GoogleUserProfile {
+  email: string;
+  name: string;
+  picture?: string;
+}
+
+export type SyncStatus =
+  | 'idle'
+  | 'syncing'
+  | 'synced'
+  | 'offline'
+  | 'needs_reconnect'
+  | 'error';
 
 export interface StudySessionResult {
   mode: StudyMode;
