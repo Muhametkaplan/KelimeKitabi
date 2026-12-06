@@ -3,7 +3,7 @@ import {
   STATUS_LABELS,
   type AppSettings,
   type StudyDirection,
-  type WordStatus,
+  type StudyFilter,
 } from '../../types';
 
 interface StudySettingsModalProps {
@@ -18,7 +18,7 @@ const DIRECTIONS: { id: StudyDirection; label: string }[] = [
   { id: 'mixed', label: 'Karışık' },
 ];
 
-const FILTERS: (WordStatus | 'all')[] = ['all', 'new', 'hard', 'learning', 'learned'];
+const FILTERS: StudyFilter[] = ['all', 'due', 'new', 'hard', 'learning', 'learned'];
 const COUNTS = [0, 5, 10, 20, 30];
 
 export function StudySettingsModal({

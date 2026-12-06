@@ -26,6 +26,7 @@ import { StudySession } from './components/study/StudySession';
 import { StatsTab } from './components/stats/StatsTab';
 import { ProfileTab } from './components/profile/ProfileTab';
 import { shuffleArray } from './utils/study';
+import { getDueWords } from './utils/srs';
 import { useCloudSync } from './sync/useCloudSync';
 
 export default function App() {
@@ -44,6 +45,7 @@ export default function App() {
   const [activeStudy, setActiveStudy] = useState<{
     mode: StudyMode;
     words: Word[];
+    preserveOrder?: boolean;
   } | null>(null);
   const [profileQuickModal, setProfileQuickModal] = useState<'list_options' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -181,6 +183,14 @@ export default function App() {
 
   const handleStartStudy = (mode: StudyMode) => {
     if (!activeList) return;
+    if (settings.studyFilter === 'due') {
+      const due = getDueWords(activeListWords);
+      if (due.length === 0) return;
+      const limited = settings.studyCount > 0 ? due.slice(0, settings.studyCount) : due;
+      setActiveStudy({ mode, words: limited, preserveOrder: true });
+      return;
+    }
+
     const pool =
       settings.studyFilter === 'all'
         ? activeListWords
@@ -190,7 +200,15 @@ export default function App() {
 
     const shuffled = shuffleArray(pool);
     const limited = settings.studyCount > 0 ? shuffled.slice(0, settings.studyCount) : shuffled;
-    setActiveStudy({ mode, words: limited });
+    setActiveStudy({ mode, words: limited, preserveOrder: false });
+  };
+
+  const handleStartSrsReview = (mode: StudyMode) => {
+    if (!activeList) return;
+    const due = getDueWords(activeListWords);
+    if (due.length === 0) return;
+    const limited = settings.studyCount > 0 ? due.slice(0, settings.studyCount) : due;
+    setActiveStudy({ mode, words: limited, preserveOrder: true });
   };
 
   return (
@@ -223,6 +241,7 @@ export default function App() {
             onOpenSwitcher={() => setSwitcherOpen(true)}
             onOpenStudySettings={() => setStudySettingsOpen(true)}
             onStartMode={handleStartStudy}
+            onStartSrsReview={handleStartSrsReview}
           />
         )}
 
@@ -232,6 +251,7 @@ export default function App() {
             words={activeListWords}
             studyLogs={studyLogs}
             onOpenSwitcher={() => setSwitcherOpen(true)}
+            onStartSrsReview={() => handleStartSrsReview('flashcards')}
           />
         )}
 
@@ -320,6 +340,7 @@ export default function App() {
           allListWords={activeListWords}
           initialWords={activeStudy.words}
           settings={settings}
+          preserveOrder={activeStudy.preserveOrder}
           onExit={() => setActiveStudy(null)}
         />
       )}

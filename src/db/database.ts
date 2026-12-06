@@ -3,6 +3,7 @@ import type {
   AppSettings,
   BackupData,
   CloudSyncPayload,
+  SrsRating,
   StudyLog,
   StudyMode,
   SyncTombstone,
@@ -10,6 +11,11 @@ import type {
   WordList,
   WordStatus,
 } from '../types';
+import {
+  DEFAULT_EASE_FACTOR,
+  calculateNextSrs,
+  computeNextReviewTimestamp,
+} from '../utils/srs';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   id: 'default',
@@ -169,6 +175,10 @@ export async function createWord(
     correctStreak: 0,
     correctCount: 0,
     wrongCount: 0,
+    srsInterval: 0,
+    srsEaseFactor: DEFAULT_EASE_FACTOR,
+    srsRepetitions: 0,
+    nextReviewAt: now,
     createdAt: now,
     updatedAt: now,
   };
@@ -195,37 +205,64 @@ export async function deleteWord(id: string): Promise<void> {
 }
 
 /**
- * Updates word progress automatically after a study answer:
- * - Correct answer: increments streak; streak >= 3 => 'learned', otherwise 'learning'
- * - Wrong answer: resets streak to 0 and marks word as 'hard'
+ * Updates word progress & SM-2 Spaced Repetition schedule after a study answer or manual status change.
  */
 export async function recordWordAttempt(
   wordId: string,
   isCorrect: boolean,
-  explicitStatus?: WordStatus
+  explicitStatus?: WordStatus,
+  rating?: SrsRating
 ): Promise<void> {
   const word = await db.words.get(wordId);
   if (!word) return;
 
   const now = Date.now();
-  let nextStreak = isCorrect ? word.correctStreak + 1 : 0;
-  let nextStatus: WordStatus = word.status;
 
   if (explicitStatus) {
-    nextStatus = explicitStatus;
-    if (explicitStatus === 'learned') nextStreak = Math.max(nextStreak, 3);
-    if (explicitStatus === 'hard' || explicitStatus === 'new') nextStreak = 0;
-  } else if (isCorrect) {
-    nextStatus = nextStreak >= 3 ? 'learned' : 'learning';
-  } else {
-    nextStatus = 'hard';
+    const ease = word.srsEaseFactor ?? DEFAULT_EASE_FACTOR;
+    let nextInterval = 0;
+    let nextReps = 0;
+    let nextStreak = 0;
+    let nextReviewAt = now;
+
+    if (explicitStatus === 'learned') {
+      nextInterval = Math.max(word.srsInterval ?? 0, 7);
+      nextReps = Math.max(word.srsRepetitions ?? 0, 3);
+      nextStreak = Math.max(word.correctStreak, 3);
+      nextReviewAt = computeNextReviewTimestamp(now, nextInterval);
+    } else if (explicitStatus === 'learning') {
+      nextInterval = Math.max(word.srsInterval ?? 0, 1);
+      nextReps = Math.max(word.srsRepetitions ?? 0, 1);
+      nextStreak = Math.max(word.correctStreak, 1);
+      nextReviewAt = computeNextReviewTimestamp(now, nextInterval);
+    }
+
+    await db.words.update(wordId, {
+      status: explicitStatus,
+      correctStreak: nextStreak,
+      srsInterval: nextInterval,
+      srsEaseFactor: ease,
+      srsRepetitions: nextReps,
+      nextReviewAt,
+      updatedAt: now,
+    });
+    emitLocalChange();
+    return;
   }
 
+  const effectiveRating: SrsRating = rating ?? (isCorrect ? 'good' : 'again');
+  const outcome = calculateNextSrs(word, effectiveRating, now);
+  const countedAsCorrect = effectiveRating !== 'again';
+
   await db.words.update(wordId, {
-    status: nextStatus,
-    correctStreak: nextStreak,
-    correctCount: word.correctCount + (isCorrect ? 1 : 0),
-    wrongCount: word.wrongCount + (isCorrect ? 0 : 1),
+    status: outcome.status,
+    correctStreak: outcome.correctStreak,
+    correctCount: word.correctCount + (countedAsCorrect ? 1 : 0),
+    wrongCount: word.wrongCount + (countedAsCorrect ? 0 : 1),
+    srsInterval: outcome.srsInterval,
+    srsEaseFactor: outcome.srsEaseFactor,
+    srsRepetitions: outcome.srsRepetitions,
+    nextReviewAt: outcome.nextReviewAt,
     lastStudiedAt: now,
     updatedAt: now,
   });

@@ -1,5 +1,9 @@
 export type WordStatus = 'new' | 'hard' | 'learning' | 'learned';
 
+export type StudyFilter = WordStatus | 'all' | 'due';
+
+export type SrsRating = 'again' | 'hard' | 'good' | 'easy';
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export type SortOrder = 'newest' | 'oldest' | 'alpha_asc' | 'alpha_desc';
@@ -42,6 +46,10 @@ export interface Word {
   correctCount: number;
   wrongCount: number;
   lastStudiedAt?: number;
+  srsInterval?: number; // days until next review (0 = learning / due soon)
+  srsEaseFactor?: number; // SM-2 ease factor (default 2.5, min 1.3)
+  srsRepetitions?: number; // consecutive successful SRS reviews
+  nextReviewAt?: number; // epoch ms when word becomes due
   createdAt: number;
   updatedAt: number;
 }
@@ -67,7 +75,7 @@ export interface AppSettings {
   reminderEnabled: boolean;
   reminderTime: string; // HH:mm
   studyDirection: StudyDirection;
-  studyFilter: WordStatus | 'all';
+  studyFilter: StudyFilter;
   studyCount: number; // 0 = all words in filter
   updatedAt?: number;
 }
@@ -173,8 +181,9 @@ export const LIST_EMOJIS = [
   '🎓', '💼', '✈️', '🎬', '🎵', '📖', '💡', '🌟',
 ] as const;
 
-export const STATUS_LABELS: Record<WordStatus | 'all', string> = {
+export const STATUS_LABELS: Record<StudyFilter, string> = {
   all: 'Tümü',
+  due: 'Tekrar Zamanı',
   new: 'Yeni',
   hard: 'Zor',
   learning: 'Öğreniyorum',

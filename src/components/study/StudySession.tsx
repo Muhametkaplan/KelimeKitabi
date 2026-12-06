@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Shuffle, Pause, Play, Check, X as XIcon } from 'lucide-react';
+import { Shuffle, Pause, Play } from 'lucide-react';
 import type {
   AppSettings,
+  SrsRating,
   StudyMode,
   StudySessionResult,
   Word,
   WordList,
 } from '../../types';
 import { logStudySession, recordWordAttempt } from '../../db/database';
+import { calculateNextSrs } from '../../utils/srs';
 import {
   buildMultipleChoiceOptions,
   getStudyPair,
@@ -28,6 +30,7 @@ interface StudySessionProps {
   allListWords: Word[];
   initialWords: Word[];
   settings: AppSettings;
+  preserveOrder?: boolean;
   onExit: () => void;
 }
 
@@ -39,10 +42,13 @@ export function StudySession({
   allListWords,
   initialWords,
   settings,
+  preserveOrder = false,
   onExit,
 }: StudySessionProps) {
   const [showSplash, setShowSplash] = useState(true);
-  const [sessionWords, setSessionWords] = useState<Word[]>(() => shuffleArray(initialWords));
+  const [sessionWords, setSessionWords] = useState<Word[]>(() =>
+    preserveOrder ? [...initialWords] : shuffleArray(initialWords)
+  );
   const [index, setIndex] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
   const [wrongCount, setWrongCount] = useState(0);
@@ -52,6 +58,7 @@ export function StudySession({
   const [result, setResult] = useState<StudySessionResult | null>(null);
   const startTimeRef = useRef<number>(Date.now());
   const sessionLoggedRef = useRef<boolean>(false);
+  const requeuedIdsRef = useRef<Set<string>>(new Set());
 
   // Flashcards state
   const [revealed, setRevealed] = useState(false);
@@ -210,8 +217,8 @@ export function StudySession({
   );
 
   const registerOutcome = useCallback(
-    async (wordId: string, isCorrect: boolean) => {
-      await recordWordAttempt(wordId, isCorrect);
+    async (wordId: string, isCorrect: boolean, rating?: SrsRating) => {
+      await recordWordAttempt(wordId, isCorrect, undefined, rating);
       const nextCorrect = correctCount + (isCorrect ? 1 : 0);
       const nextWrong = wrongCount + (isCorrect ? 0 : 1);
       const nextCIds = isCorrect ? [...correctIds, wordId] : correctIds;
@@ -267,10 +274,31 @@ export function StudySession({
   ]);
 
   // Handlers
-  const handleFlashcardJudge = async (isCorrect: boolean) => {
+  const handleFlashcardJudge = async (rating: SrsRating) => {
     if (!currentWord) return;
-    const stats = await registerOutcome(currentWord.id, isCorrect);
-    advanceCard(stats.nextCorrect, stats.nextWrong, stats.nextCIds, stats.nextWIds);
+    const isCorrect = rating !== 'again';
+    const stats = await registerOutcome(currentWord.id, isCorrect, rating);
+
+    // Classic Anki behavior: if user pressed "Tekrar" (again), re-insert the card once later in the session
+    let nextLength = sessionWords.length;
+    if (rating === 'again' && !requeuedIdsRef.current.has(currentWord.id)) {
+      requeuedIdsRef.current.add(currentWord.id);
+      const freshWord = wordsById[currentWord.id] ?? currentWord;
+      const insertAt = Math.min(index + 4, sessionWords.length);
+      setSessionWords((prev) => {
+        const copy = [...prev];
+        copy.splice(insertAt, 0, freshWord);
+        return copy;
+      });
+      nextLength = sessionWords.length + 1;
+    }
+
+    if (index + 1 >= nextLength) {
+      void finalizeSession(stats.nextCorrect, stats.nextWrong, stats.nextCIds, stats.nextWIds);
+    } else {
+      setIndex((i) => i + 1);
+      resetForNextCard();
+    }
   };
 
   const handleMultipleChoiceSelect = async (option: string) => {
@@ -346,8 +374,9 @@ export function StudySession({
 
   const restartWithWords = (nextWords: Word[]) => {
     sessionLoggedRef.current = false;
+    requeuedIdsRef.current = new Set();
     startTimeRef.current = Date.now();
-    setSessionWords(shuffleArray(nextWords));
+    setSessionWords(preserveOrder ? [...nextWords] : shuffleArray(nextWords));
     setIndex(0);
     setCorrectCount(0);
     setWrongCount(0);
@@ -471,34 +500,83 @@ export function StudySession({
                 CEVABI GÖSTER
               </button>
             ) : (
-              <div className="grid grid-cols-2 gap-3 animate-fade-in">
-                <button
-                  type="button"
-                  onClick={() => void handleFlashcardJudge(false)}
-                  className="h-14 rounded-2xl font-semibold flex items-center justify-center gap-2 border-2 active:scale-[0.98]"
-                  style={{
-                    backgroundColor: 'var(--danger-bg)',
-                    borderColor: 'var(--danger-border)',
-                    color: 'var(--danger-fg)',
-                  }}
-                >
-                  <XIcon className="w-5 h-5" />
-                  <span>BİLEMEDİM</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleFlashcardJudge(true)}
-                  className="h-14 rounded-2xl font-semibold flex items-center justify-center gap-2 border-2 active:scale-[0.98]"
-                  style={{
-                    backgroundColor: 'var(--success-bg)',
-                    borderColor: 'var(--success-border)',
-                    color: 'var(--success-fg)',
-                  }}
-                >
-                  <Check className="w-5 h-5" />
-                  <span>BİLDİM</span>
-                </button>
-              </div>
+              (() => {
+                const liveWord = wordsById[currentWord.id] ?? currentWord;
+                const srsButtons: {
+                  rating: SrsRating;
+                  label: string;
+                  interval: string;
+                  bg: string;
+                  border: string;
+                  fg: string;
+                }[] = [
+                  {
+                    rating: 'again',
+                    label: 'Tekrar',
+                    interval: calculateNextSrs(liveWord, 'again').previewLabel,
+                    bg: 'var(--danger-bg)',
+                    border: 'var(--danger-border)',
+                    fg: 'var(--danger-fg)',
+                  },
+                  {
+                    rating: 'hard',
+                    label: 'Zor',
+                    interval: calculateNextSrs(liveWord, 'hard').previewLabel,
+                    bg: 'var(--warn-bg)',
+                    border: 'var(--warn-border)',
+                    fg: 'var(--warn-fg)',
+                  },
+                  {
+                    rating: 'good',
+                    label: 'İyi',
+                    interval: calculateNextSrs(liveWord, 'good').previewLabel,
+                    bg: 'var(--accent-bg)',
+                    border: 'var(--accent-fg)',
+                    fg: 'var(--accent-fg)',
+                  },
+                  {
+                    rating: 'easy',
+                    label: 'Kolay',
+                    interval: calculateNextSrs(liveWord, 'easy').previewLabel,
+                    bg: 'var(--success-bg)',
+                    border: 'var(--success-border)',
+                    fg: 'var(--success-fg)',
+                  },
+                ];
+
+                return (
+                  <div className="space-y-2 animate-fade-in">
+                    <div
+                      className="text-[11px] font-medium text-center"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      Ne kadar kolay hatırladın?
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      {srsButtons.map((btn) => (
+                        <button
+                          key={btn.rating}
+                          type="button"
+                          onClick={() => void handleFlashcardJudge(btn.rating)}
+                          className="h-16 rounded-2xl px-1 flex flex-col items-center justify-center gap-0.5 border-2 active:scale-[0.97] transition-transform"
+                          style={{
+                            backgroundColor: btn.bg,
+                            borderColor: btn.border,
+                            color: btn.fg,
+                          }}
+                        >
+                          <span className="font-bold text-xs sm:text-sm leading-tight">
+                            {btn.label}
+                          </span>
+                          <span className="text-[11px] font-medium opacity-85 leading-tight">
+                            {btn.interval}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()
             )}
           </div>
         )}

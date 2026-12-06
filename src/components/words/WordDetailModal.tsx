@@ -1,6 +1,7 @@
-import { Volume2, Pencil, Trash2, X } from 'lucide-react';
+import { Volume2, Pencil, Trash2, X, Clock } from 'lucide-react';
 import { STATUS_LABELS, type Word, type WordList, type WordStatus } from '../../types';
 import { speakText } from '../../utils/tts';
+import { formatIntervalDays, formatNextReviewLabel, getWordSrsState } from '../../utils/srs';
 
 interface WordDetailModalProps {
   word: Word;
@@ -170,6 +171,42 @@ export function WordDetailModal({
             </div>
           </div>
         </div>
+
+        {/* Spaced Repetition (SRS) Schedule Info */}
+        {(() => {
+          const srs = getWordSrsState(word);
+          const nextReview = formatNextReviewLabel(word);
+          return (
+            <div
+              className="mt-2.5 rounded-2xl px-3.5 py-2.5 border flex items-center justify-between text-xs"
+              style={{
+                backgroundColor: 'var(--bg-app)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Clock
+                  className="w-4 h-4 shrink-0"
+                  style={{ color: nextReview.isDue ? 'var(--accent-fg)' : 'var(--text-muted)' }}
+                />
+                <span style={{ color: 'var(--text-secondary)' }}>Sonraki Tekrar:</span>
+                <span
+                  className="font-semibold truncate"
+                  style={{ color: nextReview.isDue ? 'var(--accent-fg)' : 'var(--text-primary)' }}
+                >
+                  {nextReview.text}
+                </span>
+              </div>
+              <span
+                className="font-medium shrink-0 ml-2"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {srs.interval > 0 ? formatIntervalDays(srs.interval) : 'Başlangıç'} ·{' '}
+                {srs.easeFactor.toFixed(1)}x
+              </span>
+            </div>
+          );
+        })()}
 
         {/* Actions */}
         {!readOnly && (

@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
-import { Plus, X, Volume2, Eye, EyeOff, FolderPlus } from 'lucide-react';
+import { Plus, X, Volume2, Eye, EyeOff, FolderPlus, Clock } from 'lucide-react';
 import {
   STATUS_LABELS,
   type AppSettings,
+  type StudyFilter,
   type Word,
   type WordList,
-  type WordStatus,
 } from '../../types';
 import { ListSelectorBar } from '../common/ListSelectorBar';
 import { speakText } from '../../utils/tts';
+import { formatNextReviewLabel, isWordDue } from '../../utils/srs';
 
 interface WordsTabProps {
   activeList: WordList | null;
@@ -21,7 +22,7 @@ interface WordsTabProps {
   onSelectWord: (word: Word) => void;
 }
 
-const FILTERS: (WordStatus | 'all')[] = ['all', 'new', 'hard', 'learning', 'learned'];
+const FILTERS: StudyFilter[] = ['all', 'due', 'new', 'hard', 'learning', 'learned'];
 
 export function WordsTab({
   activeList,
@@ -33,15 +34,21 @@ export function WordsTab({
   onAddWord,
   onSelectWord,
 }: WordsTabProps) {
-  const [filter, setFilter] = useState<WordStatus | 'all'>('all');
+  const [filter, setFilter] = useState<StudyFilter>('all');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
 
+  const dueCount = useMemo(() => words.filter((w) => isWordDue(w)).length, [words]);
+
   const filteredWords = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
     const base = words.filter((w) => {
-      if (filter !== 'all' && w.status !== filter) return false;
+      if (filter === 'due') {
+        if (!isWordDue(w)) return false;
+      } else if (filter !== 'all' && w.status !== filter) {
+        return false;
+      }
       if (!q) return true;
       return (
         w.term.toLocaleLowerCase('tr-TR').includes(q) ||
@@ -203,6 +210,7 @@ export function WordsTab({
                   }}
                 >
                   {STATUS_LABELS[f]}
+                  {f === 'due' && dueCount > 0 ? ` (${dueCount})` : ''}
                 </button>
               );
             })}
@@ -246,6 +254,21 @@ export function WordsTab({
                       >
                         {meaningHidden ? '••••••••' : word.meaning}
                       </div>
+                      {(() => {
+                        const review = formatNextReviewLabel(word);
+                        if (review.isNew) return null;
+                        return (
+                          <div
+                            className="inline-flex items-center gap-1 text-[11px] font-medium mt-1"
+                            style={{
+                              color: review.isDue ? 'var(--accent-fg)' : 'var(--text-muted)',
+                            }}
+                          >
+                            <Clock className="w-3 h-3" />
+                            <span>{review.text}</span>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div className="flex items-center gap-1 ml-2 shrink-0">

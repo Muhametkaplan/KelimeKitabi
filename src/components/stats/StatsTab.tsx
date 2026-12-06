@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Layers, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Layers, Zap, Brain } from 'lucide-react';
 import type { StudyLog, Word, WordList } from '../../types';
 import { calculateStreak, getLocalDateString } from '../../db/database';
 import { ListSelectorBar } from '../common/ListSelectorBar';
+import { getSrsSummary } from '../../utils/srs';
 
 interface StatsTabProps {
   activeList: WordList | null;
   words: Word[];
   studyLogs: StudyLog[];
   onOpenSwitcher: () => void;
+  onStartSrsReview?: () => void;
 }
 
 const TURKISH_MONTHS = [
@@ -33,10 +35,13 @@ export function StatsTab({
   words,
   studyLogs,
   onOpenSwitcher,
+  onStartSrsReview,
 }: StatsTabProps) {
   const now = new Date();
   const [viewYear, setViewYear] = useState(now.getFullYear());
   const [viewMonth, setViewMonth] = useState(now.getMonth());
+
+  const srs = useMemo(() => getSrsSummary(words), [words]);
 
   const learnedCount = useMemo(
     () => words.filter((w) => w.status === 'learned').length,
@@ -223,6 +228,86 @@ export function StatsTab({
             </div>
           </div>
         </div>
+
+        {/* Spaced Repetition (SRS) Overview Card */}
+        {activeList && words.length > 0 && (
+          <div
+            className="rounded-3xl p-4 border space-y-3"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Brain className="w-4 h-4" style={{ color: 'var(--accent-fg)' }} />
+                <span className="font-semibold text-sm">Aralıklı Tekrar (SRS)</span>
+              </div>
+              {srs.dueTotal > 0 && onStartSrsReview && (
+                <button
+                  type="button"
+                  onClick={onStartSrsReview}
+                  className="px-3 py-1 rounded-full text-xs font-semibold active:scale-95 transition-transform"
+                  style={{
+                    backgroundColor: 'var(--accent-bg)',
+                    color: 'var(--accent-fg)',
+                  }}
+                >
+                  Tekrar Et ({srs.dueTotal})
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-4 gap-2 text-center">
+              <div
+                className="rounded-2xl py-2.5 px-1"
+                style={{ backgroundColor: 'var(--bg-app)' }}
+              >
+                <div
+                  className="text-lg font-extrabold leading-tight"
+                  style={{ color: srs.dueTotal > 0 ? 'var(--accent-fg)' : 'var(--text-primary)' }}
+                >
+                  {srs.dueTotal}
+                </div>
+                <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                  Bugün
+                </div>
+              </div>
+
+              <div
+                className="rounded-2xl py-2.5 px-1"
+                style={{ backgroundColor: 'var(--bg-app)' }}
+              >
+                <div className="text-lg font-extrabold leading-tight">{srs.tomorrowCount}</div>
+                <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                  Yarın
+                </div>
+              </div>
+
+              <div
+                className="rounded-2xl py-2.5 px-1"
+                style={{ backgroundColor: 'var(--bg-app)' }}
+              >
+                <div className="text-lg font-extrabold leading-tight">{srs.thisWeekCount}</div>
+                <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                  7 Gün
+                </div>
+              </div>
+
+              <div
+                className="rounded-2xl py-2.5 px-1"
+                style={{ backgroundColor: 'var(--bg-app)' }}
+              >
+                <div className="text-lg font-extrabold leading-tight text-emerald-600 dark:text-emerald-400">
+                  {srs.masteredCount}
+                </div>
+                <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                  Kalıcı
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Monthly Activity Calendar */}
         <div

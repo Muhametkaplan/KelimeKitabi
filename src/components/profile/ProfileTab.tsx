@@ -248,7 +248,7 @@ export function ProfileTab({
 
       {/* Footer */}
       <div className="text-center text-xs space-y-1 pb-4" style={{ color: 'var(--text-muted)' }}>
-        <div>1.1.0</div>
+        <div>1.2.0</div>
         <div>İrem aşkı ile geliştirildi.</div>
       </div>
 
@@ -545,6 +545,21 @@ export function ProfileTab({
             {activeModal === 'changelog' && (
               <div className="space-y-3">
                 <ModalHeader title="Güncelleme Notları" onClose={closeModal} />
+                <div
+                  className="rounded-2xl p-4 border space-y-2 text-sm"
+                  style={{
+                    backgroundColor: 'var(--bg-app)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="font-bold">v1.2.0 — Aralıklı Tekrar (SRS / Anki)</div>
+                  <ul className="list-disc pl-5 space-y-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    <li>SM-2 algoritması ile unutma eğrisine göre otomatik tekrar planlama</li>
+                    <li>Kelime Kartları modunda 4 seviyeli değerlendirme (Tekrar / Zor / İyi / Kolay) ve oturum içi tekrar kuyruğu</li>
+                    <li>Çalışma sekmesinde &quot;Bugünkü Akıllı Tekrar&quot; kartı ve tüm modlarda &quot;Tekrar Zamanı&quot; filtresi</li>
+                    <li>Kelimelerim, Kelime Detayı ve İstatistik ekranlarında yaklaşan tekrar takibi (Google Drive senkronizasyonuna dahil)</li>
+                  </ul>
+                </div>
                 <div
                   className="rounded-2xl p-4 border space-y-2 text-sm"
                   style={{

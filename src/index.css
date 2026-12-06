@@ -22,6 +22,9 @@
   --success-bg: #E8F7DF;
   --success-border: #4EA122;
   --success-fg: #1F5706;
+  --warn-bg: #FEF3C7;
+  --warn-border: #D97706;
+  --warn-fg: #92400E;
   --danger-bg: #FDE7EC;
   --danger-border: #D9264E;
   --danger-fg: #8E0B2B;
@@ -52,6 +55,9 @@
   --success-bg: #27560A;
   --success-border: #8CD958;
   --success-fg: #E9FCD9;
+  --warn-bg: #5C3A06;
+  --warn-border: #F59E0B;
+  --warn-fg: #FEF3C7;
   --danger-bg: #920B2B;
   --danger-border: #F58CA5;
   --danger-fg: #FFE8EE;
